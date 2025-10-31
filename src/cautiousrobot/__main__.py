@@ -10,10 +10,12 @@ import argparse
 import hashlib
 import os
 import sys
+from pathlib import Path  # [ADDED]
 from sumbuddy import get_checksums
 from cautiousrobot.utils import process_csv
 from cautiousrobot.buddy_check import BuddyCheck
 from cautiousrobot.download import download_images
+from cautiousrobot.prune import prune_already_downloaded  # [ADDED]
 
 
 def parse_args():
@@ -82,9 +84,9 @@ def handle_missing_filenames(data_df, filename_col, url_col):
 
 
 def validate_output_directory(img_dir):
-    """Validate that the output directory doesn't already exist."""
-    if os.path.exists(img_dir):
-        sys.exit(f"'{img_dir}' already exists. Exited without executing.")
+    """Ensure output directory exists (do not exit if it already exists)."""  # [CHANGED]
+    if not os.path.exists(img_dir):
+        os.makedirs(img_dir, exist_ok=True)
 
 
 def setup_log_paths(csv_path):
@@ -104,7 +106,8 @@ def process_checksums(img_dir, metadata_path, args, source_df):
         # Verify numbers
         checksum_df = pd.read_csv(checksum_path, low_memory=False)
         expected_num_imgs = source_df.shape[0]
-        print(f"{checksum_df.shape[0]} images were downloaded to {img_dir} of the {expected_num_imgs} expected.")
+        # Rephrased per Issue #34: report files present vs expected from CSV  [CHANGED]
+        print(f"There are {checksum_df.shape[0]} files in {img_dir}. Based on {metadata_path + '.csv'}, there should be {expected_num_imgs} images.")
         
         return checksum_df, expected_num_imgs
     except Exception as e:
@@ -160,9 +163,30 @@ def main():
     # Set source DataFrame for only non-null filename values
     source_df = data_df.loc[data_df[filename_col].notna()].copy()
 
-    # Validate output directory
+    # Validate/output directory (create if missing; allow if exists)  [CHANGED behavior]
     img_dir = args.output_dir
     validate_output_directory(img_dir)
+
+    # ---------- Issue #34: prune based on existing directory contents ----------
+    # Add normalized 'filename' column for the pruner without changing existing pipeline
+    source_df = source_df.copy()
+    source_df["filename"] = source_df[filename_col].astype(str)
+
+    # Filter out rows whose filenames already exist in img_dir
+    filtered_df, in_dir = prune_already_downloaded(source_df, Path(img_dir))
+
+    # Disallow nonzero starting index if any CSV images already exist in the folder
+    if args.starting_idx and args.starting_idx > 0 and in_dir.any():
+        sys.exit("starting_index is not allowed when images from the CSV already exist in the output folder. Use an empty output folder or remove starting_index.")
+
+    # If everything is already present, exit early with the required message
+    if filtered_df.empty:
+        print(f"{img_dir} already contains all images. Exited without executing.")
+        sys.exit(0)
+
+    # Continue using only rows that still need to be downloaded
+    source_df = filtered_df
+    # -------------------------------------------------------------------------
 
     # Set up log paths
     log_filepath, error_log_filepath, metadata_path = setup_log_paths(csv_path)

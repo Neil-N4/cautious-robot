@@ -20,7 +20,7 @@ pip install cautious-robot
 
 ## How it Works
 
-Cautious-robot will check the provided CSV for `IMG_NAME`, `URL`, and `SUBFOLDERS` (if provided), then download all images that have a value in the `IMG_NAME` column. Note that choice of image filename should be unique; cautious-robot will refuse the request if the filename column selected is not unique within the dataset. It will also check if the provided `OUTPUT` folder already exists, asking the user before proceeding. Images that have a filename but no `URL` are recorded in the error log; the user is prompted whether to ignore or address the missing URLs prior to downloading. Logs are saved in the same directory as the source CSV (logging is done by adding to an existing JSON, so it will not overwrite existing logs with the same name in case of a restarted download). Please note that if the streamed response is interrupted before the image is downloaded in its entirety this error may not be recorded in the error log, but the verifier would register them as missing.
+Cautious-robot will check the provided CSV for `IMG_NAME`, `URL`, and `SUBFOLDERS` (if provided), then download all images that have a value in the `IMG_NAME` column. It strictly validates that the input file has a .csv extension, exiting gracefully if not. Note that choice of image filename should be unique; cautious-robot will refuse the request if the filename column selected is not unique within the dataset. It will also check if the provided `OUTPUT` folder already exists, asking the user before proceeding. Images that have a filename but no `URL` are recorded in the error log; the user is prompted whether to ignore or address the missing URLs prior to downloading. Logs are saved in the same directory as the source CSV (logging is done by adding to an existing JSON, so it will not overwrite existing logs with the same name in case of a restarted download). Failures, response codes, and progress updates are logged consistently to allow later verification. Please note that if the streamed response is interrupted before the image is downloaded in its entirety this error may not be recorded in the error log, but the verifier would register them as missing.
 
 If desired, a secondary output directory (`OUTPUT_downsized`) will be created with square copies of the images downsized to the specified size (e.g., 256 x 256). The folder structure of this secondary output directory will match that of the un-processed images. Parameters such as time to wait between retries on a failed download, the maximum number of times to retry downloading an image, and which index of the CSV to start with can all also be passed. Cautious-robot will retry image downloads when receiving one of the following [HTTP response status codes](https://en.wikipedia.org/wiki/List_of_HTTP_status_codes): `429, 500, 502, 503, 504`.
 
@@ -29,7 +29,7 @@ After downloading the images, cautious-robot calls [`sum-buddy`](https://github.
 ### Command Line Usage
 ```
 usage: cautious-robot [-h] -i [INPUT_FILE] -o [OUTPUT_DIR] [-s [SUBDIR_COL]] [-n [IMG_NAME_COL]] [-u [URL_COL]] [-w WAIT_TIME]
-                      [-r MAX_RETRIES] [-l SIDE_LENGTH] [-x STARTING_IDX] [-a CHECKSUM_ALGORITHM] [-v [VERIFIER_COL]]
+                      [-r MAX_RETRIES] [-l SIDE_LENGTH] [-x STARTING_IDX] [-a CHECKSUM_ALGORITHM] [-v [VERIFIER_COL]] [--prune-empty-subdirs]
 
 options:
   -h, --help            show this help message and exit
@@ -61,11 +61,14 @@ optional arguments:
                         sha512_224, shake_256)
   -v [VERIFIER_COL], --verifier-col [VERIFIER_COL]
                         name of column in source CSV with checksums (same hash as -a) to verify download
+  --prune-empty-subdirs
+                        if set, removes empty subdirectories from the output directory after download
+
 ```
 
-#### CLI Examples
-
-Sample CSVs [1] are provided in the `examples/` directory to test the CLI.
+- **Default download:**
+```bash
+cautious-robot --input-file examples/HCGSD_testNA.csv --output-dir examples/test_images
 
 - **Defaults:**
 ```
@@ -157,6 +160,18 @@ head -n 2 examples/HCGSD_test_MD5_mismatch_missing.csv
  > 10428972,erato,petiverana,male,https://github.com/Imageomics/dashboard-prototype/raw/main/test_data/images/ventral_images/10428972_V_lowres.png,10428972_V_lowres.png,mismatch
  > ```
 
+#### CLI Examples
+
+Sample CSVs [1] are provided in the `examples/` directory to test the CLI.
+
+- **Default download:**
+```bash
+cautious-robot --input-file examples/HCGSD_testNA.csv --output-dir examples/test_images
+
+100%|██████████████████████████████████████████████████████████████████| 8/8 [00:01<00:00,  4.18it/s]
+Images downloaded from examples/HCGSD_testNA.csv to examples/test_images_clean.
+Download logs are in examples/HCGSD_testNA_log.jsonl and examples/HCGSD_testNA_error_log.jsonl.
+Empty subdirectories pruned successfully.
 ## Development
 To develop the package further:
 

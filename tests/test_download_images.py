@@ -423,17 +423,19 @@ class TestMainFunction(unittest.TestCase):
         
         self.assertEqual(cm.exception.code, "Exited without executing.")
 
+    # UPDATED to reflect new behavior: existing output dir is allowed
     @patch('cautiousrobot.__main__.parse_args')
     @patch('cautiousrobot.__main__.process_csv')
+    @patch('cautiousrobot.__main__.download_images')   # avoid side effects
+    @patch('cautiousrobot.__main__.get_checksums')     # simulate checksum file
+    @patch('cautiousrobot.__main__.BuddyCheck')        # patched for consistency
     @patch('builtins.input', return_value='n')
-    @patch('os.path.exists', return_value=True)
-    def test_main_directory_exists(self, mock_exists, mock_input, mock_process_csv, mock_parse_args):
+    def test_main_directory_exists(self, mock_input, mock_BuddyCheck, mock_get_checksums, mock_download_images, mock_process_csv, mock_parse_args):
         mock_args = MagicMock()
         mock_args.input_file = 'test.csv'
         mock_args.img_name_col = 'filename_col'
         mock_args.url_col = 'url_col'
         mock_args.subdir_col = None
-        mock_args.output_dir = 'output_dir'
         mock_args.side_length = None
         mock_args.wait_time = 0
         mock_args.max_retries = 3
@@ -441,21 +443,27 @@ class TestMainFunction(unittest.TestCase):
         mock_args.checksum_algorithm = 'md5'
         mock_args.verifier_col = None
 
-        mock_parse_args.return_value = mock_args
+        with tempfile.TemporaryDirectory() as outdir:
+            mock_args.output_dir = outdir
+            mock_parse_args.return_value = mock_args
 
-        mock_data = pd.DataFrame({
-            'filename_col': ['file1', 'file2', 'file3', 'file4'],
-            'url_col': ['url1', 'url2', 'url3', 'url4']
-        })
-        
-        mock_process_csv.return_value = mock_data
+            mock_data = pd.DataFrame({
+                'filename_col': ['file1', 'file2', 'file3', 'file4'],
+                'url_col': ['url1', 'url2', 'url3', 'url4']
+            })
+            mock_process_csv.return_value = mock_data
 
-        with self.assertRaises(SystemExit) as cm:
-            main()
-        
-        # self.assertEqual(cm.exception.code, "mock_args.output_dir Exited without executing.")
-        self.assertEqual(cm.exception.code, f"'{mock_args.output_dir}' already exists. Exited without executing.")
+            # Make get_checksums write a trivial CSV at the requested path
+            def _fake_checksums(input_path, output_filepath, algorithm):
+                with open(output_filepath, 'w') as f:
+                    f.write("filename,md5\n")
+            mock_get_checksums.side_effect = _fake_checksums
 
+            try:
+                main()
+            except SystemExit as e:
+                # Allow graceful early-exit if pruning decides nothing to do
+                self.assertEqual(e.code, 0, "Program should not error when output dir exists.")
 
 if __name__ == '__main__':
     unittest.main()
